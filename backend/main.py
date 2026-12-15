@@ -1,5 +1,6 @@
 import requests
 
+from fastapi import UploadFile, File
 from mosaic_engine import reconstruct_mosaic
 from snippet_library import SnippetLibrary
 from pathlib import Path
@@ -115,3 +116,39 @@ def test_analyze(identifier: str):
 
     except Exception as error:
         raise HTTPException(status_code=500, detail=str(error))
+
+@app.post("/api/mosaic/{identifier}")
+async def create_mosaic(
+    identifier: str,
+    file: UploadFile = File(...)
+):
+    try:
+        source_audio = extract_audio(identifier)
+
+        library = SnippetLibrary()
+        library.add_audio_bytes(
+            source_audio,
+            source_name=identifier
+        )
+
+        input_audio = await file.read()
+
+        mosaic = reconstruct_mosaic(
+            library,
+            input_audio
+        )
+
+        return Response(
+            content=mosaic,
+            media_type="audio/wav",
+            headers={
+                "Content-Disposition":
+                    'attachment; filename="audio-mosaic.wav"'
+            }
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=str(error)
+        )
