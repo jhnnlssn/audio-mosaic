@@ -17,7 +17,8 @@ from fastapi.responses import Response, FileResponse
 
 from discovery.internet_archive import (
     search_videos,
-    inspect_item
+    inspect_item,
+    find_suitable_videos
 )
 
 from audio_extractor import extract_audio
@@ -111,6 +112,27 @@ def extract(identifier: str):
         raise HTTPException(
             status_code=500,
             detail="Audio extraction failed"
+        )
+
+
+@app.get("/api/library/discover")
+def discover_library(
+    query: str = Query(min_length=2),
+    limit: int = Query(default=10, ge=1, le=20)
+):
+    try:
+        return find_suitable_videos(query, limit)
+
+    except requests.RequestException:
+        raise HTTPException(
+            status_code=502,
+            detail="Archive search failed"
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Library discovery failed"
         )
 
 
