@@ -2,20 +2,23 @@ import io
 import numpy as np
 import soundfile as sf
 
+from scipy.signal import resample_poly
+from math import gcd
+
 from audio_analyzer import extract_features, SAMPLE_RATE
 
 
+FRAME_STEP = 4 * 512
+
+
 def reconstruct_mosaic(library, input_audio_bytes):
-    # Load input recording
+
     audio, sr = sf.read(io.BytesIO(input_audio_bytes))
 
     if audio.ndim > 1:
         audio = audio.mean(axis=1)
 
     if sr != SAMPLE_RATE:
-        from scipy.signal import resample_poly
-        from math import gcd
-
         divisor = gcd(sr, SAMPLE_RATE)
         audio = resample_poly(
             audio,
@@ -30,28 +33,28 @@ def reconstruct_mosaic(library, input_audio_bytes):
 
     library_features = np.asarray(library.features)
 
-    # Match each input frame against source frames
     similarities = query_features @ library_features.T
     best_indices = np.argmax(similarities, axis=1)
 
     reconstructed = []
 
     for index in best_indices:
-        segment_index = int(index) // len(
-            extract_features(library.audio_segments[0])
-        )
 
-        segment = library.audio_segments[0]
+        location = library.locations[int(index)]
 
-        start = segment_index * int(0.2 * SAMPLE_RATE)
-        end = start + int(0.2 * SAMPLE_RATE)
+        source = library.audio_segments[
+            location["segment_id"]
+        ]
 
-        snippet = segment[start:end]
+        start = location["start"]
+        end = start + FRAME_STEP
 
-        if len(snippet) < int(0.2 * SAMPLE_RATE):
+        snippet = source[start:end]
+
+        if len(snippet) < FRAME_STEP:
             snippet = np.pad(
                 snippet,
-                (0, int(0.2 * SAMPLE_RATE) - len(snippet))
+                (0, FRAME_STEP - len(snippet))
             )
 
         reconstructed.append(snippet)
@@ -59,6 +62,12 @@ def reconstruct_mosaic(library, input_audio_bytes):
     output = np.concatenate(reconstructed)
 
     buffer = io.BytesIO()
-    sf.write(buffer, output, SAMPLE_RATE, format="WAV")
+
+    sf.write(
+        buffer,
+        output,
+        SAMPLE_RATE,
+        format="WAV"
+    )
 
     return buffer.getvalue()
