@@ -1,10 +1,17 @@
+
 import requests
 
-from fastapi import UploadFile, File
-from mosaic_engine import reconstruct_mosaic
-from snippet_library import SnippetLibrary
 from pathlib import Path
-from fastapi import FastAPI, Query, HTTPException
+from typing import List
+
+from fastapi import (
+    FastAPI,
+    Query,
+    HTTPException,
+    UploadFile,
+    File
+)
+
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, FileResponse
 
@@ -14,8 +21,9 @@ from discovery.internet_archive import (
 )
 
 from audio_extractor import extract_audio
-from audio_analyzer import load_audio, extract_features
 from snippet_library import SnippetLibrary
+from mosaic_engine import reconstruct_mosaic
+
 
 app = FastAPI(title="Audio Mosaic API")
 
@@ -26,11 +34,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.get("/")
 def home():
     return FileResponse(
         Path(__file__).parent / "static" / "index.html"
     )
+
 
 @app.get("/api/discover")
 def discover(
@@ -39,36 +49,43 @@ def discover(
 ):
     try:
         videos = search_videos(query, rows)
+
         return {
             "query": query,
             "count": len(videos),
             "results": videos
         }
+
     except Exception:
         raise HTTPException(
             status_code=502,
             detail="Video archive search failed"
         )
 
+
 @app.get("/api/inspect/{identifier}")
 def inspect(identifier: str):
     try:
         return inspect_item(identifier)
+
     except requests.RequestException:
         raise HTTPException(
             status_code=502,
             detail="Could not retrieve archive metadata"
         )
+
     except Exception:
         raise HTTPException(
             status_code=500,
             detail="Could not inspect archive item"
         )
 
+
 @app.get("/api/extract/{identifier}")
 def extract(identifier: str):
     try:
         audio = extract_audio(identifier)
+
         return Response(
             content=audio,
             media_type="audio/mpeg",
@@ -77,59 +94,41 @@ def extract(identifier: str):
                     f'attachment; filename="{identifier}.mp3"'
             }
         )
+
     except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error))
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        )
+
     except requests.RequestException:
         raise HTTPException(
             status_code=502,
             detail="Could not retrieve source video"
         )
+
     except Exception:
         raise HTTPException(
             status_code=500,
             detail="Audio extraction failed"
         )
 
-@app.post("/api/test-analyze/{identifier}")
-def test_analyze(identifier: str):
-    try:
-        audio = extract_audio(identifier)
 
-        library = SnippetLibrary()
-        library.add_audio_bytes(
-            audio,
-            source_name=identifier
-        )
-
-        return {
-            "status": "success",
-            "source": identifier,
-            "features_analysed": len(library.features),
-            "audio_duration": sum(
-                len(segment) / 22050
-                for segment in library.audio_segments
-            )
-        }
-
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error))
-
-    except Exception as error:
-        raise HTTPException(status_code=500, detail=str(error))
-
-@app.post("/api/mosaic/{identifier}")
+@app.post("/api/mosaic")
 async def create_mosaic(
-    identifier: str,
+    identifiers: List[str] = Query(...),
     file: UploadFile = File(...)
 ):
     try:
-        source_audio = extract_audio(identifier)
-
         library = SnippetLibrary()
-        library.add_audio_bytes(
-            source_audio,
-            source_name=identifier
-        )
+
+        for identifier in identifiers:
+            audio = extract_audio(identifier)
+
+            library.add_audio_bytes(
+                audio,
+                source_name=identifier
+            )
 
         input_audio = await file.read()
 
@@ -147,8 +146,14 @@ async def create_mosaic(
             }
         )
 
-    except Exception as error:
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        )
+
+    except Exception:
         raise HTTPException(
             status_code=500,
-            detail=str(error)
+            detail="Mosaic generation failed"
         )
