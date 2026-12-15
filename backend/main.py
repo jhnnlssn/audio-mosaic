@@ -1,4 +1,3 @@
-
 import requests
 
 from pathlib import Path
@@ -12,6 +11,8 @@ from discovery.internet_archive import (
 )
 
 from audio_extractor import extract_audio
+from audio_analyzer import load_audio, extract_features
+from snippet_library import SnippetLibrary
 
 app = FastAPI(title="Audio Mosaic API")
 
