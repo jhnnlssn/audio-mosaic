@@ -1,12 +1,16 @@
+
 import requests
 
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from discovery.internet_archive import (
     search_videos,
     inspect_item
 )
+
+from audio_extractor import extract_audio
 
 app = FastAPI(title="Audio Mosaic API")
 
@@ -58,4 +62,37 @@ def inspect(identifier: str):
         raise HTTPException(
             status_code=500,
             detail="Could not inspect archive item"
+        )
+
+
+@app.get("/api/extract/{identifier}")
+def extract(identifier: str):
+    try:
+        audio = extract_audio(identifier)
+
+        return Response(
+            content=audio,
+            media_type="audio/mpeg",
+            headers={
+                "Content-Disposition":
+                    f'attachment; filename="{identifier}.mp3"'
+            }
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        )
+
+    except requests.RequestException:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not retrieve source video"
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Audio extraction failed"
         )
