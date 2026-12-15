@@ -1,9 +1,10 @@
 
 import requests
 
+from pathlib import Path
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import Response, FileResponse
 
 from discovery.internet_archive import (
     search_videos,
@@ -21,14 +22,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 @app.get("/")
 def home():
-    return {
-        "application": "Audio Mosaic",
-        "status": "running"
-    }
-
+    return FileResponse(
+        Path(__file__).parent / "static" / "index.html"
+    )
 
 @app.get("/api/discover")
 def discover(
@@ -48,7 +46,6 @@ def discover(
             detail="Video archive search failed"
         )
 
-
 @app.get("/api/inspect/{identifier}")
 def inspect(identifier: str):
     try:
@@ -64,12 +61,10 @@ def inspect(identifier: str):
             detail="Could not inspect archive item"
         )
 
-
 @app.get("/api/extract/{identifier}")
 def extract(identifier: str):
     try:
         audio = extract_audio(identifier)
-
         return Response(
             content=audio,
             media_type="audio/mpeg",
@@ -78,19 +73,13 @@ def extract(identifier: str):
                     f'attachment; filename="{identifier}.mp3"'
             }
         )
-
     except ValueError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=str(error)
-        )
-
+        raise HTTPException(status_code=422, detail=str(error))
     except requests.RequestException:
         raise HTTPException(
             status_code=502,
             detail="Could not retrieve source video"
         )
-
     except Exception:
         raise HTTPException(
             status_code=500,
