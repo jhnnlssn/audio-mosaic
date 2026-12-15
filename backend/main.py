@@ -1,5 +1,6 @@
 import requests
 
+from mosaic_engine import reconstruct_mosaic
 from snippet_library import SnippetLibrary
 from pathlib import Path
 from fastapi import FastAPI, Query, HTTPException
