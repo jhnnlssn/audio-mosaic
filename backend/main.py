@@ -1,5 +1,6 @@
 import requests
 
+from snippet_library import SnippetLibrary
 from pathlib import Path
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -86,3 +87,30 @@ def extract(identifier: str):
             status_code=500,
             detail="Audio extraction failed"
         )
+
+@app.post("/api/test-analyze/{identifier}")
+def test_analyze(identifier: str):
+    try:
+        audio = extract_audio(identifier)
+
+        library = SnippetLibrary()
+        library.add_audio_bytes(
+            audio,
+            source_name=identifier
+        )
+
+        return {
+            "status": "success",
+            "source": identifier,
+            "features_analysed": len(library.features),
+            "audio_duration": sum(
+                len(segment) / 22050
+                for segment in library.audio_segments
+            )
+        }
+
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+    except Exception as error:
+        raise HTTPException(status_code=500, detail=str(error))
