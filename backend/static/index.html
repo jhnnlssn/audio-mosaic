@@ -1,0 +1,327 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio Mosaic</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090909;color:#eee;font-family:Arial,sans-serif}
+header{height:65px;border-bottom:1px solid #292929;display:flex;align-items:center;justify-content:space-between;padding:0 25px}
+.logo{font-size:20px;letter-spacing:5px;font-weight:bold}
+.muted{color:#777;font-size:11px;letter-spacing:2px}
+main{max-width:1100px;margin:auto;padding:28px 22px}
+h2{font-size:12px;letter-spacing:2px;color:#999;font-weight:normal}
+.panel{background:#121212;border:1px solid #292929;border-radius:8px;padding:20px;margin-bottom:20px}
+input,button{background:#202020;border:1px solid #383838;color:white;padding:12px;border-radius:5px}
+input[type=text]{width:100%}
+button{cursor:pointer}
+button:hover{background:#383838}
+.primary{background:#eee;color:#111;border-color:#eee;font-weight:bold}
+.searchrow{display:flex;gap:8px}
+.searchrow input{flex:1}
+.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.result{background:#1b1b1b;border:1px solid #333;border-radius:6px;overflow:hidden}
+.result img{width:100%;aspect-ratio:16/9;object-fit:cover;background:#222}
+.result .info{padding:12px}
+.result h3{font-size:13px;line-height:1.4;margin:0 0 10px}
+.result small{color:#888}
+.result button{margin-top:12px;width:100%}
+.controls{display:flex;align-items:center;gap:15px;flex-wrap:wrap}
+.controls label{font-size:12px;color:#aaa}
+#pool{color:#aaa;font-size:13px}
+#stage{position:fixed;inset:0;background:#000;z-index:10;display:none}
+#stage video{position:absolute;width:100%;height:100%;object-fit:contain;opacity:0}
+#stage video.active{opacity:1}
+#stage .overlay{position:absolute;z-index:2;top:20px;left:25px;right:25px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+#stage .overlay button{pointer-events:auto}
+#stage .brand{font-size:13px;letter-spacing:4px}
+#stage .hint{font-size:10px;color:#aaa}
+#stage.black{background:#000}
+#message{font-size:12px;color:#aaa;margin-top:12px}
+audio{width:100%;margin-top:12px}
+@media(max-width:600px){header{padding:0 14px}.logo{font-size:15px}main{padding:18px 12px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">AUDIO MOSAIC</div>
+ <div class="muted">VISUAL SAMPLING INSTRUMENT</div>
+</header>
+
+<main>
+ <section class="panel">
+  <h2>01 / SOUNDTRACK</h2>
+  <input id="audioFile" type="file" accept="audio/*">
+  <audio id="audio" controls></audio>
+  <p class="muted">Your soundtrack stays in this browser.</p>
+ </section>
+
+ <section class="panel">
+  <h2>02 / DISCOVER FOOTAGE</h2>
+  <div class="searchrow">
+   <input id="query" type="text" value="industrial machinery" placeholder="Search videos...">
+   <button class="primary" id="search">SEARCH</button>
+  </div>
+  <div id="message">Search the Internet Archive to find footage.</div>
+  <div class="results" id="results"></div>
+ </section>
+
+ <section class="panel">
+  <h2>03 / PLAYBACK LIBRARY</h2>
+  <div id="pool">No videos selected yet.</div>
+  <p><button id="clear">CLEAR LIBRARY</button></p>
+ </section>
+
+ <section class="panel">
+  <h2>04 / VISUAL ENGINE</h2>
+  <div class="controls">
+   <label>Cut duration: <strong id="speedLabel">100 ms</strong></label>
+   <input id="speed" type="range" min="50" max="200" value="100" step="10">
+   <label><input id="reactive" type="checkbox" checked> Audio-reactive timing</label>
+  </div>
+  <p class="muted">One full-screen video at a time. The soundtrack remains continuous.</p>
+  <button class="primary" id="start">START EXPERIENCE</button>
+ </section>
+</main>
+
+<div id="stage">
+ <div class="overlay">
+  <div>
+   <div class="brand">AUDIO MOSAIC</div>
+   <div class="hint">ONE FRAME AT A TIME</div>
+  </div>
+  <button id="stop">EXIT ✕</button>
+ </div>
+ <div id="videoSlots"></div>
+</div>
+
+<script>
+const API = location.origin;
+const audio = document.getElementById("audio");
+const stage = document.getElementById("stage");
+const results = document.getElementById("results");
+const message = document.getElementById("message");
+const poolLabel = document.getElementById("pool");
+const slots = document.getElementById("videoSlots");
+
+let library = [];
+let videos = [];
+let current = 0;
+let lastCut = 0;
+let analyser = null;
+let audioContext = null;
+let source = null;
+let running = false;
+
+document.getElementById("audioFile").addEventListener("change", e => {
+ const file = e.target.files[0];
+ if (!file) return;
+ audio.src = URL.createObjectURL(file);
+});
+
+document.getElementById("speed").addEventListener("input", e => {
+ document.getElementById("speedLabel").textContent = e.target.value + " ms";
+});
+
+document.getElementById("search").addEventListener("click", search);
+document.getElementById("query").addEventListener("keydown", e => {
+ if(e.key === "Enter") search();
+});
+
+async function search(){
+ const query = document.getElementById("query").value.trim();
+ if(!query) return;
+
+ message.textContent = "Searching the archive...";
+ results.innerHTML = "";
+
+ try{
+  const response = await fetch(
+   API + "/api/discover?query=" + encodeURIComponent(query) + "&rows=20"
+  );
+  if(!response.ok) throw new Error("Search failed: " + response.status);
+  const data = await response.json();
+
+  message.textContent = data.count + " results found.";
+
+  data.results.forEach(item => {
+   const card = document.createElement("div");
+   card.className = "result";
+
+   const img = document.createElement("img");
+   img.src = item.thumbnail;
+   img.loading = "lazy";
+
+   const info = document.createElement("div");
+   info.className = "info";
+
+   const title = document.createElement("h3");
+   title.textContent = item.title || item.identifier;
+
+   const creator = document.createElement("small");
+   creator.textContent = item.creator || "Internet Archive";
+
+   const add = document.createElement("button");
+   add.textContent = "ADD TO LIBRARY";
+   add.addEventListener("click", () => addVideo(item, add));
+
+   info.append(title, creator, add);
+   card.append(img, info);
+   results.append(card);
+  });
+ }catch(error){
+  message.textContent = error.message;
+ }
+}
+
+async function addVideo(item, button){
+ if(library.some(v => v.identifier === item.identifier)){
+  button.textContent = "ALREADY ADDED";
+  return;
+ }
+
+ button.textContent = "INSPECTING...";
+
+ try{
+  const response = await fetch(
+   API + "/api/inspect/" + encodeURIComponent(item.identifier)
+  );
+  if(!response.ok) throw new Error("Inspection failed");
+
+  const data = await response.json();
+  const candidates = (data.video_files || [])
+   .filter(v => v.url && v.size && Number(v.size) <= 100*1024*1024)
+   .sort((a,b) => Number(a.size)-Number(b.size));
+
+  if(!candidates.length) throw new Error("No suitable small video found");
+
+  const selected = {
+   identifier:item.identifier,
+   title:item.title,
+   url:candidates[0].url
+  };
+
+  library.push(selected);
+  poolLabel.textContent = library.length + " video source(s) selected.";
+  button.textContent = "ADDED ✓";
+ }catch(error){
+  button.textContent = "UNAVAILABLE";
+  message.textContent = item.title + ": " + error.message;
+ }
+}
+
+document.getElementById("clear").addEventListener("click", () => {
+ if(running) return;
+ library = [];
+ poolLabel.textContent = "No videos selected yet.";
+});
+
+function buildPlayers(){
+ slots.innerHTML = "";
+ videos = [];
+
+ library.forEach(item => {
+  const video = document.createElement("video");
+  video.src = item.url;
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  slots.append(video);
+  videos.push(video);
+ });
+}
+
+function switchVideo(){
+ if(!videos.length) return;
+
+ let next = Math.floor(Math.random()*videos.length);
+ if(videos.length > 1 && next === current){
+  next = (next+1)%videos.length;
+ }
+
+ videos[current]?.classList.remove("active");
+ current = next;
+ videos[current].classList.add("active");
+}
+
+function energy(){
+ if(!analyser) return 0;
+ const data = new Uint8Array(analyser.frequencyBinCount);
+ analyser.getByteFrequencyData(data);
+ return data.reduce((a,b)=>a+b,0)/(data.length*255);
+}
+
+function animate(now){
+ if(!running) return;
+
+ const base = Number(document.getElementById("speed").value);
+ const reactive = document.getElementById("reactive").checked;
+ const strength = energy();
+
+ const duration = reactive
+  ? Math.max(50, Math.min(200, base*(1.5-strength)))
+  : base;
+
+ if(now-lastCut >= duration){
+  switchVideo();
+  lastCut = now;
+ }
+
+ requestAnimationFrame(animate);
+}
+
+async function start(){
+ if(!library.length){
+  alert("Add some videos to your library first.");
+  return;
+ }
+ if(!audio.src){
+  alert("Choose an audio recording first.");
+  return;
+ }
+
+ buildPlayers();
+ stage.style.display = "block";
+ running = true;
+ current = 0;
+
+ try{
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  await audioContext.resume();
+  source = audioContext.createMediaElementSource(audio);
+  analyser = audioContext.createAnalyser();
+  analyser.fftSize = 256;
+  source.connect(analyser);
+  analyser.connect(audioContext.destination);
+
+  await audio.play();
+
+  await Promise.all(videos.map(v => v.play().catch(()=>{})));
+
+  videos[0].classList.add("active");
+  lastCut = performance.now();
+  requestAnimationFrame(animate);
+ }catch(error){
+  stop();
+  alert("Playback error: " + error.message);
+ }
+}
+
+function stop(){
+ running = false;
+ audio.pause();
+ videos.forEach(v => {
+  v.pause();
+  v.classList.remove("active");
+ });
+ stage.style.display = "none";
+}
+
+document.getElementById("start").addEventListener("click",start);
+document.getElementById("stop").addEventListener("click",stop);
+</script>
+</body>
+</html>
