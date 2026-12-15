@@ -1,4 +1,5 @@
 
+import re
 import requests
 
 SEARCH_URL = "https://archive.org/advancedsearch.php"
@@ -9,10 +10,7 @@ VIDEO_EXTENSIONS = (
     ".mov", ".avi", ".ogv", ".mpeg", ".mpg"
 )
 
-AUDIO_EXTENSIONS = (
-    ".mp3", ".wav", ".flac", ".ogg",
-    ".m4a", ".aac", ".opus"
-)
+MAX_VIDEO_SIZE = 100 * 1024 * 1024
 
 
 def search_videos(query: str, rows: int = 20):
@@ -51,10 +49,14 @@ def search_videos(query: str, rows: int = 20):
             ),
         }
         for item in results
+        if item.get("identifier")
     ]
 
 
 def inspect_item(identifier: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", identifier):
+        raise ValueError("Invalid archive identifier")
+
     response = requests.get(
         f"{METADATA_URL}/{identifier}",
         timeout=30
@@ -63,44 +65,69 @@ def inspect_item(identifier: str):
 
     data = response.json()
     metadata = data.get("metadata", {})
-    files = data.get("files", [])
 
-    video_files = []
-    audio_files = []
+    candidates = []
 
-    for file in files:
-        name = file.get("name", "").lower()
+    for file in data.get("files", []):
+        name = file.get("name", "")
+        size = file.get("size")
 
-        if name.endswith(VIDEO_EXTENSIONS):
-            video_files.append({
-                "name": file.get("name"),
+        if (
+            name.lower().endswith(VIDEO_EXTENSIONS)
+            and str(size).isdigit()
+            and 0 < int(size) <= MAX_VIDEO_SIZE
+        ):
+            candidates.append({
+                "name": name,
+                "size": int(size),
                 "format": file.get("format"),
-                "size": file.get("size"),
-                "url": (
-                    f"https://archive.org/download/"
-                    f"{identifier}/{file.get('name')}"
-                )
             })
 
-        elif name.endswith(AUDIO_EXTENSIONS):
-            audio_files.append({
-                "name": file.get("name"),
-                "format": file.get("format"),
-                "size": file.get("size"),
-            })
+    candidates.sort(key=lambda f: f["size"])
 
     return {
         "identifier": identifier,
         "title": metadata.get("title"),
         "license": metadata.get("licenseurl"),
-        "rights": metadata.get("rights"),
-        "archive_url": f"https://archive.org/details/{identifier}",
-        "thumbnail": f"https://archive.org/services/img/{identifier}",
-        "video_files": video_files,
-        "audio_files": audio_files,
-        "audio_status": "unverified",
-        "note": (
-            "Audio inside video files must be checked "
-            "separately before confirming its presence."
-        )
+        "video_files": candidates,
+        "suitable": bool(candidates),
+    }
+
+
+def find_suitable_videos(query: str, limit: int = 10):
+    results = search_videos(query, rows=50)
+
+    suitable = []
+    skipped = []
+
+    for item in results:
+        try:
+            inspected = inspect_item(item["identifier"])
+
+            if inspected["suitable"]:
+                suitable.append({
+                    **item,
+                    "video_file": inspected["video_files"][0]
+                })
+            else:
+                skipped.append({
+                    "identifier": item["identifier"],
+                    "reason": "No suitable small video"
+                })
+
+        except requests.RequestException:
+            skipped.append({
+                "identifier": item["identifier"],
+                "reason": "Metadata unavailable"
+            })
+
+        if len(suitable) >= limit:
+            break
+
+    return {
+        "query": query,
+        "found": len(suitable),
+        "skipped": len(skipped),
+        "videos": suitable,
+        "skipped_items": skipped,
     }
