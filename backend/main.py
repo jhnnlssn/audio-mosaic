@@ -1,5 +1,3 @@
-python
-
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -9,7 +7,7 @@ app = FastAPI(title="Audio Mosaic API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Restrict before production
+    allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
